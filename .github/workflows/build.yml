@@ -1,0 +1,106 @@
+name: Build HTMedia (Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Link tải trực tiếp APK YouTube (bỏ trống nếu đã upload vào Release tag 'base')"
+        required: false
+        default: ""
+      app_name:
+        description: "Tên app hiển thị"
+        required: true
+        default: "HTMedia"
+      package_name:
+        description: "Package name (để cài song song YouTube gốc)"
+        required: true
+        default: "com.htmedia.android.youtube"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Tải ReVanced CLI + Patches (bản chính thức mới nhất)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          api=https://api.github.com
+          cli=$(curl -s $api/repos/ReVanced/revanced-cli/releases/latest \
+            | jq -r '.assets[]|select(.name|endswith("-all.jar"))|.browser_download_url')
+          pat=$(curl -s $api/repos/ReVanced/revanced-patches/releases/latest \
+            | jq -r '.assets[]|select(.name|endswith(".rvp"))|.browser_download_url')
+          echo "CLI: $cli"; echo "Patches: $pat"
+          curl -L -o revanced-cli.jar "$cli"
+          curl -L -o patches.rvp "$pat"
+
+      - name: Lấy APK YouTube
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if [ -n "${{ inputs.apk_url }}" ]; then
+            echo "→ Tải APK từ link người dùng"
+            curl -L -o youtube.apk "${{ inputs.apk_url }}"
+          else
+            echo "→ Tải APK từ Release tag 'base' (asset youtube.apk)"
+            gh release download base --repo "$GITHUB_REPOSITORY" --pattern "youtube.apk" --output youtube.apk
+          fi
+          ls -lh youtube.apk
+
+      - name: In danh sách patch & phiên bản YouTube hỗ trợ (tham khảo)
+        run: |
+          java -jar revanced-cli.jar list-patches --with-options --with-versions --with-packages patches.rvp \
+            | tee patches-info.txt | head -120 || true
+
+      - name: Chuẩn bị keystore (giữ cố định để update sau này)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > htmedia.keystore
+            echo "Dùng keystore từ secret."
+          else
+            echo "Chưa có secret KEYSTORE_B64 — ReVanced CLI sẽ tự tạo keystore mới."
+          fi
+
+      - name: Patch tạo APK HTMedia
+        env:
+          KSPW: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          ARGS=(patch --patches patches.rvp --out "HTMedia.apk")
+          if [ -f htmedia.keystore ]; then
+            ARGS+=(--keystore htmedia.keystore)
+            [ -n "$KSPW" ] && ARGS+=(--keystore-password "$KSPW" --keystore-entry-password "$KSPW")
+          fi
+          # đổi tên hiển thị; nếu key option khác, xem patches-info.txt rồi chỉnh
+          ARGS+=(-O "appName=${{ inputs.app_name }}")
+          echo "java -jar revanced-cli.jar ${ARGS[*]} youtube.apk"
+          java -jar revanced-cli.jar "${ARGS[@]}" youtube.apk
+          ls -lh HTMedia.apk
+
+      - name: Upload kết quả
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTMedia-APK
+          path: |
+            HTMedia.apk
+            patches-info.txt
+
+      - name: Lưu keystore tự tạo (nếu có) — TẢI VỀ & GIỮ KỸ
+        if: hashFiles('*.keystore') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystore-GIU-KY
+          path: "*.keystore"
