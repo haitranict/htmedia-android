@@ -65,7 +65,7 @@ jobs:
         if: ${{ !inputs.info_only }}
         run: |
           set -e
-          curl -L -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/latest/download/apktool.jar
+          gh release download --repo iBotPeaches/Apktool --pattern '*.jar' --output apktool.jar --clobber
           java -jar apktool.jar --version
 
       - name: Sinh icon vàng HTMedia
