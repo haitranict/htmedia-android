@@ -8,17 +8,13 @@ on:
         type: boolean
         default: false
       apk_url:
-        description: "Link tải trực tiếp APK YouTube (bỏ trống nếu đã upload vào Release tag 'base')"
+        description: "Link tải trực tiếp APK YouTube (bỏ trống nếu đã upload Release tag 'base')"
         required: false
         default: ""
       app_name:
         description: "Tên app hiển thị"
         required: true
         default: "HTMedia"
-      package_name:
-        description: "Package name (để cài song song YouTube gốc)"
-        required: true
-        default: "com.htmedia.android.youtube"
 
 permissions:
   contents: write
@@ -30,28 +26,22 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Tải ReVanced CLI + Patches (bản chính thức mới nhất)
+      - name: Tải ReVanced CLI + Patches (ReVanced Extended / inotia00)
         run: |
           set -e
-          # Kho chính thức ReVanced đang bị GitHub chặn (HTTP 451) -> dùng ReVanced Extended (inotia00)
           gh release download --repo inotia00/revanced-cli     --pattern '*-all.jar' --output revanced-cli.jar --clobber
           gh release download --repo inotia00/revanced-patches --pattern '*.rvp'     --output patches.rvp     --clobber
           ls -lh revanced-cli.jar patches.rvp
 
-      - name: ➤ Phiên bản YouTube hỗ trợ + tên option (ĐỌC Ở ĐÂY)
+      - name: ➤ Phiên bản YouTube hỗ trợ (ĐỌC Ở ĐÂY)
         run: |
-          echo "===== PHIEN BAN YOUTUBE HO TRO (com.google.android.youtube) ====="
           java -jar revanced-cli.jar list-patches --with-versions --with-packages patches.rvp \
-            | grep -iA3 "com.google.android.youtube" | head -80 || true
-          echo "===== OPTIONS (branding / package name) ====="
-          java -jar revanced-cli.jar list-patches --with-options patches.rvp \
-            | grep -iB1 -A6 "branding\|appName\|packageName\|package name" | head -100 || true
+            | grep -iA3 "com.google.android.youtube" | head -40 || true
 
       - name: Lấy APK YouTube
         if: ${{ !inputs.info_only }}
@@ -64,65 +54,67 @@ jobs:
           fi
           ls -lh youtube.apk
 
-      - name: Chuẩn bị keystore (giữ cố định để update sau này)
+      - name: Patch bằng RVX (chưa đổi tên/icon)
+        if: ${{ !inputs.info_only }}
+        run: |
+          set -e
+          java -jar revanced-cli.jar patch --patches patches.rvp --out rvx.apk youtube.apk
+          ls -lh rvx.apk
+
+      - name: Cài apktool
+        if: ${{ !inputs.info_only }}
+        run: |
+          set -e
+          curl -L -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/latest/download/apktool.jar
+          java -jar apktool.jar --version
+
+      - name: Sinh icon vàng HTMedia
+        if: ${{ !inputs.info_only }}
+        run: |
+          pip install --quiet Pillow
+          python3 Scripts/gen_icon.py icons_out
+
+      - name: Đổi tên + icon bằng apktool, rồi ký
         if: ${{ !inputs.info_only }}
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > htmedia.keystore
-            echo "Dùng keystore từ secret."
-          else
-            echo "Chưa có secret KEYSTORE_B64 — CLI sẽ tự tạo keystore mới."
-          fi
-
-      - name: Patch tạo APK HTMedia
-        if: ${{ !inputs.info_only }}
-        env:
           KSPW: ${{ secrets.KEYSTORE_PASSWORD }}
           APPNAME: ${{ inputs.app_name }}
-          PKG: ${{ inputs.package_name }}
         run: |
-          KS=()
-          if [ -f htmedia.keystore ]; then
-            KS=(--keystore htmedia.keystore)
-            [ -n "$KSPW" ] && KS+=(--keystore-password "$KSPW" --keystore-entry-password "$KSPW")
-          fi
-          echo "== Dò tên patch branding/package cho YouTube (không phải Music) =="
-          java -jar revanced-cli.jar list-patches --with-packages patches.rvp > allpatches.txt || true
-          NAME_PATCH=$(grep -iE "^Name:.*branding name" allpatches.txt | grep -iv music | head -1 | sed -E 's/^Name:[[:space:]]*//')
-          PKG_PATCH=$(grep -iE "^Name:.*package name" allpatches.txt | grep -iv installer | head -1 | sed -E 's/^Name:[[:space:]]*//')
-          echo "NAME_PATCH = [$NAME_PATCH]"
-          echo "PKG_PATCH  = [$PKG_PATCH]"
-          ARGS=(patch --patches patches.rvp --out HTMedia.apk "${KS[@]}")
-          if [ -n "$NAME_PATCH" ]; then
-            ARGS+=(-O "appNameLauncher=$APPNAME" -O "appNameNotification=$APPNAME" -e "$NAME_PATCH")
-          fi
-          if [ -n "$PKG_PATCH" ]; then
-            ARGS+=(-O "packageName=$PKG" -e "$PKG_PATCH")
-          fi
-          echo "== Thử build có đổi tên =="
-          set +e
-          java -jar revanced-cli.jar "${ARGS[@]}" youtube.apk
-          rc=$?
-          if [ $rc -ne 0 ] || [ ! -f HTMedia.apk ]; then
-            echo "== Đổi tên lỗi (rc=$rc) -> build mặc định để vẫn có APK =="
-            rm -f HTMedia.apk; set -e
-            java -jar revanced-cli.jar patch --patches patches.rvp --out HTMedia.apk "${KS[@]}" youtube.apk
-          fi
           set -e
+          echo "== Giải mã APK =="
+          java -jar apktool.jar d -f rvx.apk -o dec
+          echo "== Đổi nhãn + lấy tên resource icon =="
+          python3 Scripts/rebrand.py dec "$APPNAME" icons_out
+          echo "== Đóng gói lại =="
+          java -jar apktool.jar b dec -o unsigned.apk
+          echo "== Căn chỉnh + ký =="
+          BT=$(ls -d $ANDROID_SDK_ROOT/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > htmedia.keystore
+            ALIAS=htmedia; SP="${KSPW:-htmedia123}"; KP="${KSPW:-htmedia123}"
+          else
+            ALIAS=htmedia; SP=htmedia123; KP=htmedia123
+            [ -f htmedia.keystore ] || keytool -genkeypair -keystore htmedia.keystore -alias $ALIAS \
+              -storepass $SP -keypass $KP -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=HTMedia"
+          fi
+          "$BT/zipalign" -p -f 4 unsigned.apk HTMedia.apk
+          "$BT/apksigner" sign --ks htmedia.keystore --ks-key-alias $ALIAS \
+            --ks-pass pass:$SP --key-pass pass:$KP HTMedia.apk
+          "$BT/apksigner" verify --print-certs HTMedia.apk | head -2
           ls -lh HTMedia.apk
 
-      - name: Upload kết quả
+      - name: Upload APK
         if: ${{ !inputs.info_only }}
         uses: actions/upload-artifact@v4
         with:
           name: HTMedia-APK
           path: HTMedia.apk
 
-      - name: Lưu keystore tự tạo (nếu có) — TẢI VỀ & GIỮ KỸ
-        if: ${{ !inputs.info_only && hashFiles('*.keystore') != '' }}
+      - name: Upload keystore (GIỮ KỸ)
+        if: ${{ !inputs.info_only && hashFiles('htmedia.keystore') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: keystore-GIU-KY
-          path: "*.keystore"
+          path: htmedia.keystore
