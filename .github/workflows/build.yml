@@ -39,8 +39,9 @@ jobs:
       - name: Tải ReVanced CLI + Patches (bản chính thức mới nhất)
         run: |
           set -e
-          gh release download --repo ReVanced/revanced-cli  --pattern '*-all.jar' --output revanced-cli.jar --clobber
-          gh release download --repo ReVanced/revanced-patches --pattern '*.rvp'  --output patches.rvp      --clobber
+          # Kho chính thức ReVanced đang bị GitHub chặn (HTTP 451) -> dùng ReVanced Extended (inotia00)
+          gh release download --repo inotia00/revanced-cli     --pattern '*-all.jar' --output revanced-cli.jar --clobber
+          gh release download --repo inotia00/revanced-patches --pattern '*.rvp'     --output patches.rvp     --clobber
           ls -lh revanced-cli.jar patches.rvp
 
       - name: ➤ Phiên bản YouTube hỗ trợ + tên option (ĐỌC Ở ĐÂY)
