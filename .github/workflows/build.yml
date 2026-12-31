@@ -26,6 +26,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
 
@@ -37,34 +39,27 @@ jobs:
       - name: Tải ReVanced CLI + Patches (bản chính thức mới nhất)
         run: |
           set -e
-          api=https://api.github.com
-          cli=$(curl -s $api/repos/ReVanced/revanced-cli/releases/latest \
-            | jq -r '.assets[]|select(.name|endswith("-all.jar"))|.browser_download_url')
-          pat=$(curl -s $api/repos/ReVanced/revanced-patches/releases/latest \
-            | jq -r '.assets[]|select(.name|endswith(".rvp"))|.browser_download_url')
-          echo "CLI: $cli"; echo "Patches: $pat"
-          curl -L -o revanced-cli.jar "$cli"
-          curl -L -o patches.rvp "$pat"
+          gh release download --repo ReVanced/revanced-cli  --pattern '*-all.jar' --output revanced-cli.jar --clobber
+          gh release download --repo ReVanced/revanced-patches --pattern '*.rvp'  --output patches.rvp      --clobber
+          ls -lh revanced-cli.jar patches.rvp
 
       - name: ➤ Phiên bản YouTube hỗ trợ + tên option (ĐỌC Ở ĐÂY)
         run: |
-          echo "===== PHIEN BAN YOUTUBE HO TRO (YouTube) ====="
+          echo "===== PHIEN BAN YOUTUBE HO TRO (com.google.android.youtube) ====="
           java -jar revanced-cli.jar list-patches --with-versions --with-packages patches.rvp \
-            | grep -iA3 "com.google.android.youtube" | head -60 || true
-          echo "===== TUY CHON (options) cua cac patch branding ====="
+            | grep -iA3 "com.google.android.youtube" | head -80 || true
+          echo "===== OPTIONS (branding / package name) ====="
           java -jar revanced-cli.jar list-patches --with-options patches.rvp \
-            | grep -iB1 -A6 "branding\|appName\|packageName\|package name" | head -80 || true
+            | grep -iB1 -A6 "branding\|appName\|packageName\|package name" | head -100 || true
 
       - name: Lấy APK YouTube
         if: ${{ !inputs.info_only }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           if [ -n "${{ inputs.apk_url }}" ]; then
             curl -L -o youtube.apk "${{ inputs.apk_url }}"
           else
-            gh release download base --repo "$GITHUB_REPOSITORY" --pattern "youtube.apk" --output youtube.apk
+            gh release download base --repo "$GITHUB_REPOSITORY" --pattern "youtube.apk" --output youtube.apk --clobber
           fi
           ls -lh youtube.apk
 
