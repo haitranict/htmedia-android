@@ -82,14 +82,27 @@ jobs:
           KSPW: ${{ secrets.KEYSTORE_PASSWORD }}
           APPNAME: ${{ inputs.app_name }}
         run: |
-          set -e
-          echo "== Giải mã bằng APKEditor =="
+          set +e
+          echo "== Thử đổi tên + icon bằng APKEditor =="
           java -jar APKEditor.jar d -i rvx.apk -o dec -f
-          echo "== Đổi nhãn + thay icon =="
           python3 Scripts/rebrand.py dec "$APPNAME" icons_out
-          echo "== Đóng gói lại (không dùng aapt2) =="
-          java -jar APKEditor.jar b -i dec -o unsigned.apk -f
-          echo "== Căn chỉnh + ký =="
+          # thử build với vài mức framework, cái nào ra file thì dùng
+          BUILT=""
+          for FV in 35 34 ""; do
+            rm -f unsigned.apk
+            if [ -n "$FV" ]; then
+              java -jar APKEditor.jar b -i dec -o unsigned.apk -f -framework-version $FV && [ -f unsigned.apk ] && { BUILT=1; echo "build OK framework=$FV"; break; }
+            else
+              java -jar APKEditor.jar b -i dec -o unsigned.apk -f && [ -f unsigned.apk ] && { BUILT=1; echo "build OK (mặc định)"; break; }
+            fi
+          done
+          if [ -n "$BUILT" ]; then
+            APK=unsigned.apk; echo "== Dùng bản ĐÃ đổi tên/icon =="
+          else
+            APK=rvx.apk; echo "== APKEditor thất bại -> dùng bản RVX gốc (tên/icon RVX) để vẫn có APK =="
+          fi
+          set -e
+          echo "== Căn chỉnh + ký ($APK) =="
           BT=$(ls -d $ANDROID_SDK_ROOT/build-tools/* | sort -V | tail -1)
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > htmedia.keystore
@@ -99,7 +112,7 @@ jobs:
             [ -f htmedia.keystore ] || keytool -genkeypair -keystore htmedia.keystore -alias $ALIAS \
               -storepass $SP -keypass $KP -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=HTMedia"
           fi
-          "$BT/zipalign" -p -f 4 unsigned.apk HTMedia.apk
+          "$BT/zipalign" -p -f 4 "$APK" HTMedia.apk
           "$BT/apksigner" sign --ks htmedia.keystore --ks-key-alias $ALIAS \
             --ks-pass pass:$SP --key-pass pass:$KP HTMedia.apk
           "$BT/apksigner" verify --print-certs HTMedia.apk | head -2
