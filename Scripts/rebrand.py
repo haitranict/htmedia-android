@@ -37,22 +37,43 @@ print("icon resources:", icon_names)
 master = Image.open(os.path.join(icons, "master.png")).convert("RGB")
 master_round = Image.open(os.path.join(icons, "master_round.png")).convert("RGBA")
 
+DENS = {"ldpi":36,"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}
+def dens_size(dirname):
+    for k,v in DENS.items():
+        if dirname.endswith("-"+k) or ("-"+k+"-") in (dirname+"-"):
+            return v
+    return 192
+
 replaced = 0
+# tập hợp mọi thư mục mipmap-* dưới res (để tạo png mới nếu thiếu)
+mipmap_dirs = set(d for d in glob.glob(os.path.join(dec, "**", "res", "mipmap-*"), recursive=True) if os.path.isdir(d))
+if not mipmap_dirs:
+    mipmap_dirs = set(d for d in glob.glob(os.path.join(dec, "**", "mipmap-*"), recursive=True) if os.path.isdir(d))
+
 for name, is_round in icon_names:
+    # 1) xoá adaptive xml để buộc dùng png
     for xmlf in glob.glob(os.path.join(dec, "**", "*anydpi*", name + ".xml"), recursive=True):
         os.remove(xmlf); print("removed", xmlf)
-    for f in glob.glob(os.path.join(dec, "**", "mipmap-*", name + ".*"), recursive=True) + \
-             glob.glob(os.path.join(dec, "**", "drawable-*", name + ".*"), recursive=True):
-        if f.endswith(".xml"):
-            continue
-        try:
-            sz = Image.open(f).size
-        except Exception:
-            sz = (192, 192)
+    # 2) ghi đè png/webp có sẵn
+    existing = [x for x in (glob.glob(os.path.join(dec, "**", "mipmap-*", name + ".*"), recursive=True) +
+                            glob.glob(os.path.join(dec, "**", "drawable-*", name + ".*"), recursive=True))
+                if not x.endswith(".xml")]
+    for f in existing:
+        try: sz = Image.open(f).size
+        except Exception: sz = (192,192)
         out = (master_round if is_round else master).resize(sz, Image.LANCZOS)
-        if f.lower().endswith(".webp"):
-            out.save(f, "WEBP", quality=95)
-        else:
-            (out.convert("RGBA") if is_round else out.convert("RGB")).save(f, "PNG")
+        if f.lower().endswith(".webp"): out.save(f,"WEBP",quality=95)
+        else: (out.convert("RGBA") if is_round else out.convert("RGB")).save(f,"PNG")
         replaced += 1
-print("Đã thay", replaced, "file icon")
+    # 3) TẠO png mới ở mọi mật độ (phòng khi icon gốc chỉ là adaptive)
+    for d in sorted(mipmap_dirs):
+        if "anydpi" in os.path.basename(d):
+            continue
+        target = os.path.join(d, name + ".png")
+        if target in existing:
+            continue
+        sz = dens_size(os.path.basename(d))
+        out = (master_round if is_round else master).resize((sz,sz), Image.LANCZOS)
+        (out.convert("RGBA") if is_round else out.convert("RGB")).save(target,"PNG")
+        replaced += 1
+print("Đã ghi", replaced, "file icon (gồm tạo mới)")
