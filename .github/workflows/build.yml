@@ -80,16 +80,27 @@ jobs:
         if: ${{ !inputs.info_only }}
         env:
           KSPW: ${{ secrets.KEYSTORE_PASSWORD }}
+          APPNAME: ${{ inputs.app_name }}
         run: |
-          set -e
-          ARGS=(patch --patches patches.rvp --out "HTMedia.apk")
+          KS=()
           if [ -f htmedia.keystore ]; then
-            ARGS+=(--keystore htmedia.keystore)
-            [ -n "$KSPW" ] && ARGS+=(--keystore-password "$KSPW" --keystore-entry-password "$KSPW")
+            KS=(--keystore htmedia.keystore)
+            [ -n "$KSPW" ] && KS+=(--keystore-password "$KSPW" --keystore-entry-password "$KSPW")
           fi
-          ARGS+=(-O "appName=${{ inputs.app_name }}")
-          echo "java -jar revanced-cli.jar ${ARGS[*]} youtube.apk"
-          java -jar revanced-cli.jar "${ARGS[@]}" youtube.apk
+          echo "== Thử build có đổi tên thành $APPNAME =="
+          set +e
+          java -jar revanced-cli.jar patch --patches patches.rvp --out HTMedia.apk "${KS[@]}" \
+            -O "appNameLauncher=$APPNAME" -O "appNameNotification=$APPNAME" \
+            -e "Custom branding name for YouTube" \
+            youtube.apk
+          rc=$?
+          if [ $rc -ne 0 ] || [ ! -f HTMedia.apk ]; then
+            echo "== Đổi tên lỗi (rc=$rc) -> build lại KHÔNG đổi tên để vẫn có APK =="
+            rm -f HTMedia.apk
+            set -e
+            java -jar revanced-cli.jar patch --patches patches.rvp --out HTMedia.apk "${KS[@]}" youtube.apk
+          fi
+          set -e
           ls -lh HTMedia.apk
 
       - name: Upload kết quả
