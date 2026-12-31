@@ -61,12 +61,12 @@ jobs:
           java -jar revanced-cli.jar patch --patches patches.rvp --out rvx.apk youtube.apk
           ls -lh rvx.apk
 
-      - name: Cài apktool
+      - name: Cài APKEditor
         if: ${{ !inputs.info_only }}
         run: |
           set -e
-          gh release download --repo iBotPeaches/Apktool --pattern '*.jar' --output apktool.jar --clobber
-          java -jar apktool.jar --version
+          gh release download --repo REAndroid/APKEditor --pattern '*.jar' --output APKEditor.jar --clobber
+          java -jar APKEditor.jar -version
 
       - name: Sinh icon vàng HTMedia
         if: ${{ !inputs.info_only }}
@@ -74,7 +74,7 @@ jobs:
           pip install --quiet Pillow
           python3 Scripts/gen_icon.py icons_out
 
-      - name: Đổi tên + icon bằng apktool, rồi ký
+      - name: Đổi tên + icon (APKEditor) rồi ký
         if: ${{ !inputs.info_only }}
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
@@ -82,15 +82,14 @@ jobs:
           APPNAME: ${{ inputs.app_name }}
         run: |
           set -e
-          echo "== Giải mã APK =="
-          java -jar apktool.jar d -f rvx.apk -o dec
-          echo "== Đổi nhãn + lấy tên resource icon =="
+          echo "== Giải mã bằng APKEditor =="
+          java -jar APKEditor.jar d -i rvx.apk -o dec -f
+          echo "== Đổi nhãn + thay icon =="
           python3 Scripts/rebrand.py dec "$APPNAME" icons_out
-          echo "== Đóng gói lại =="
-          java -jar apktool.jar b dec -o unsigned.apk
+          echo "== Đóng gói lại (không dùng aapt2) =="
+          java -jar APKEditor.jar b -i dec -o unsigned.apk -f
           echo "== Căn chỉnh + ký =="
           BT=$(ls -d $ANDROID_SDK_ROOT/build-tools/* | sort -V | tail -1)
-          echo "build-tools: $BT"
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > htmedia.keystore
             ALIAS=htmedia; SP="${KSPW:-htmedia123}"; KP="${KSPW:-htmedia123}"
