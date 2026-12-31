@@ -81,23 +81,33 @@ jobs:
         env:
           KSPW: ${{ secrets.KEYSTORE_PASSWORD }}
           APPNAME: ${{ inputs.app_name }}
+          PKG: ${{ inputs.package_name }}
         run: |
           KS=()
           if [ -f htmedia.keystore ]; then
             KS=(--keystore htmedia.keystore)
             [ -n "$KSPW" ] && KS+=(--keystore-password "$KSPW" --keystore-entry-password "$KSPW")
           fi
-          echo "== Thử build có đổi tên thành $APPNAME =="
+          echo "== Dò tên patch branding/package cho YouTube (không phải Music) =="
+          java -jar revanced-cli.jar list-patches --with-packages patches.rvp > allpatches.txt || true
+          NAME_PATCH=$(grep -iE "^Name:.*branding name" allpatches.txt | grep -iv music | head -1 | sed -E 's/^Name:[[:space:]]*//')
+          PKG_PATCH=$(grep -iE "^Name:.*package name" allpatches.txt | grep -iv installer | head -1 | sed -E 's/^Name:[[:space:]]*//')
+          echo "NAME_PATCH = [$NAME_PATCH]"
+          echo "PKG_PATCH  = [$PKG_PATCH]"
+          ARGS=(patch --patches patches.rvp --out HTMedia.apk "${KS[@]}")
+          if [ -n "$NAME_PATCH" ]; then
+            ARGS+=(-O "appNameLauncher=$APPNAME" -O "appNameNotification=$APPNAME" -e "$NAME_PATCH")
+          fi
+          if [ -n "$PKG_PATCH" ]; then
+            ARGS+=(-O "packageName=$PKG" -e "$PKG_PATCH")
+          fi
+          echo "== Thử build có đổi tên =="
           set +e
-          java -jar revanced-cli.jar patch --patches patches.rvp --out HTMedia.apk "${KS[@]}" \
-            -O "appNameLauncher=$APPNAME" -O "appNameNotification=$APPNAME" \
-            -e "Custom branding name for YouTube" \
-            youtube.apk
+          java -jar revanced-cli.jar "${ARGS[@]}" youtube.apk
           rc=$?
           if [ $rc -ne 0 ] || [ ! -f HTMedia.apk ]; then
-            echo "== Đổi tên lỗi (rc=$rc) -> build lại KHÔNG đổi tên để vẫn có APK =="
-            rm -f HTMedia.apk
-            set -e
+            echo "== Đổi tên lỗi (rc=$rc) -> build mặc định để vẫn có APK =="
+            rm -f HTMedia.apk; set -e
             java -jar revanced-cli.jar patch --patches patches.rvp --out HTMedia.apk "${KS[@]}" youtube.apk
           fi
           set -e
